@@ -2316,13 +2316,13 @@ class ClassificationPlanCompiler:
             [
                 InteractionStep(
                     "continue_after_imputation",
-                    ("Successfully fill the missing values", enter_prompt),
+                    (enter_prompt,),
                     "",
                     timeout_seconds=240,
                 ),
                 InteractionStep(
                     "continue_after_imputation_statistics",
-                    ("Data Selected Dropped-Imputed.xlsx", enter_prompt),
+                    (enter_prompt,),
                     "",
                     timeout_seconds=240,
                 ),

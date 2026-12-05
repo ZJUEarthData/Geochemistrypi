@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from typing import Optional
+
 import numpy as np
 import pandas as pd
 from rich import print
@@ -8,7 +10,7 @@ from ..constants import SECTION
 from .data_readiness import float_input
 
 
-def imputer(data: pd.DataFrame, method: str) -> tuple[dict, np.ndarray]:
+def imputer(data: pd.DataFrame, method: str, fit: bool = True) -> tuple[dict, Optional[np.ndarray]]:
     """Apply imputation on missing values.
 
     Parameters
@@ -18,6 +20,9 @@ def imputer(data: pd.DataFrame, method: str) -> tuple[dict, np.ndarray]:
 
     method : str
         The imputation method.
+
+    fit : bool
+        Set False to collect configuration before the training split is defined.
 
     Returns
     -------
@@ -38,7 +43,10 @@ def imputer(data: pd.DataFrame, method: str) -> tuple[dict, np.ndarray]:
         imputer = SimpleImputer(missing_values=np.nan, strategy=method2option, fill_value=filled_value)
     else:
         imputer = SimpleImputer(missing_values=np.nan, strategy=method2option)
-    print(f"Successfully fill the missing values with the {method2option} value " f"of each feature column respectively.")
-    data_imputed = imputer.fit_transform(data)
+    if fit:
+        print(f"Successfully fill the missing values with the {method2option} value " f"of each feature column respectively.")
+    else:
+        print(f"Collected {method2option} imputation settings for training-partition fitting.")
+    data_imputed = imputer.fit_transform(data) if fit else None
     imputation_config = {type(imputer).__name__: imputer.get_params()}
     return imputation_config, data_imputed

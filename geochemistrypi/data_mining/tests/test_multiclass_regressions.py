@@ -605,26 +605,20 @@ def test_sgd_manual_special_components_accepts_multiclass_coefficients() -> None
 
 
 def test_xgboost_classification_automl_fit_supports_the_three_argument_dispatch() -> None:
-    captured = {}
-
-    class AutoMLDouble:
-        def fit(self, **kwargs) -> None:
-            captured.update(kwargs)
-
     X = pd.DataFrame({"feature_0": [0.0, 1.0, 2.0, 3.0], "feature_1": [3.0, 2.0, 1.0, 0.0]})
     y = pd.DataFrame({"Target": [0, 0, 1, 1]})
     workflow = XGBoostClassification(n_estimators=2, max_depth=1)
 
-    with patch("geochemistrypi.data_mining.model.classification.AutoML", return_value=AutoMLDouble()):
+    with patch.object(workflow, "_fit_flaml_training_only") as fit:
         workflow.fit(X, y, True)
 
-    assert captured["X_train"].equals(X)
-    assert captured["y_train"].equals(y["Target"])
-    assert captured["estimator_list"] == ["xgboost"]
-    assert captured["task"] == "classification"
-    assert captured["max_iter"] == workflow.automl_max_iterations
-    assert captured["seed"] == workflow.random_state
-    assert "time_budget" not in captured
+    fit.assert_called_once_with(X, y, classification=True)
+    settings = workflow._prepare_automl_settings(workflow.settings)
+    assert settings["estimator_list"] == ["xgboost"]
+    assert settings["task"] == "classification"
+    assert settings["max_iter"] == workflow.automl_max_iterations
+    assert settings["seed"] == workflow.random_state
+    assert "time_budget" not in settings
 
 
 def test_automl_settings_use_a_repeatable_trial_budget_and_random_state() -> None:

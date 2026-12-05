@@ -47,7 +47,13 @@ class MeanNormalScaler(BaseEstimator, TransformerMixin):
         """
         self.mean_ = np.mean(X, axis=0)
         self.scale_ = np.std(X, axis=0)
+        self.n_features_in_ = X.shape[1]
+        self.feature_names_in_ = np.asarray(X.columns) if isinstance(X, pd.DataFrame) else np.asarray([f"x{i}" for i in range(X.shape[1])])
         return self
+
+    def get_feature_names_out(self, input_features=None):
+        """Preserve column identity when chained with supervised selectors."""
+        return self.feature_names_in_ if input_features is None else np.asarray(input_features)
 
     def transform(self: object, X: pd.DataFrame, y: Optional[pd.DataFrame] = None, copy: bool = None) -> np.ndarray:
         """

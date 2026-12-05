@@ -74,6 +74,35 @@ class WorkflowBase(metaclass=ABCMeta):
         prepared.setdefault("seed", random_seed)
         return prepared
 
+    def _fit_flaml_training_only(self, X, y, classification):
+        """Search on an inner holdout, then refit the selected estimator on outer training."""
+        from flaml import AutoML
+        from sklearn.base import clone
+        from sklearn.multioutput import MultiOutputRegressor
+
+        from ..data.inference import automl_training_split
+
+        inner_X, valid_X, inner_y, valid_y = automl_training_split(X, y, classification, self._automl_random_seed())
+        fitted = []
+        searches = []
+        for column in y.columns:
+            search = AutoML()
+            if self.customized:
+                search.add_learner(learner_name=self.customized_name, learner_class=self.customization)
+            settings = self._prepare_automl_settings(self.settings)
+            settings.update(eval_method="holdout", retrain_full=False)
+            search.fit(X_train=inner_X, y_train=inner_y[column], X_val=valid_X, y_val=valid_y[column], **settings)
+            estimator = clone(search.model.estimator)
+            estimator.fit(X, y[column])
+            fitted.append(estimator)
+            searches.append(search)
+        self.automl = searches[0]
+        self._automl_refitted_model = fitted[0]
+        if len(fitted) > 1:
+            self._automl_refitted_model = MultiOutputRegressor(fitted[0])
+            self._automl_refitted_model.estimators_ = fitted
+            self._automl_refitted_model.best_config = {"best_config_per_output": [search.best_config for search in searches]}
+
     def _automl_random_seed(self) -> int:
         """Normalize legacy scalar and single-item sequence seed storage."""
         value = self.random_state

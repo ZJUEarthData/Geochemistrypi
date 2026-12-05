@@ -114,6 +114,9 @@ def cross_validation(trained_model: object, X_train: pd.DataFrame, y_train: pd.D
         The scores of cross-validation.
     """
 
+    from ....data.inference import cross_validation_inputs
+
+    trained_model, X_train, y_train = cross_validation_inputs(trained_model, X_train, y_train)
     scores = cross_validate(
         trained_model,
         X_train,

@@ -7,7 +7,6 @@ import mlflow
 import numpy as np
 import pandas as pd
 import xgboost
-from flaml import AutoML
 from multipledispatch import dispatch
 from rich import print
 from sklearn.ensemble import ExtraTreesRegressor, GradientBoostingRegressor, RandomForestRegressor
@@ -104,27 +103,13 @@ class RegressionWorkflowBase(WorkflowBase):
         """Fit the model by FLAML framework and RAY framework."""
         # print(f"[bold green]-*-*- {self.naming} - AutoML -*-*-[/bold green].")
         if self.naming not in RAY_FLAML:
-            self.automl = AutoML()
-            if self.customized:  # When the model is not built-in in FLAML framwork, use FLAML customization.
-                self.automl.add_learner(learner_name=self.customized_name, learner_class=self.customization)
-            # Supports multiple Y columns: only convert to Series when Y is a single column, keep DataFrame format for multiple Y columns
-            if y.shape[1] == 1:  # FLAML's data format validation mechanism
-                y = y.squeeze()  # Convert a single dataFrame column into a series
-            # For multiple Y columns, FLAML does not support, we need to use scikit-learn's MultiOutputRegressor
-            elif y.shape[1] > 1:
-                from sklearn.multioutput import MultiOutputRegressor
-
-                # Create a MultiOutputRegressor wrapper for multiple Y columns
-                self.automl = MultiOutputRegressor(self.automl)
-            self.automl.fit(X, y, **self._prepare_automl_settings(self.settings))
+            self._fit_flaml_training_only(X, y, classification=False)
         else:
             # When the model is not built-in in FLAML framework, use RAY + FLAML customization.
-            self.ray_tune(
-                RegressionWorkflowBase.X_train,
-                RegressionWorkflowBase.X_test,
-                RegressionWorkflowBase.y_train,
-                RegressionWorkflowBase.y_test,
-            )
+            from ..data.inference import automl_training_split
+
+            inner_X, valid_X, inner_y, valid_y = automl_training_split(X, y, False, self._automl_random_seed())
+            self.ray_tune(inner_X, valid_X, inner_y, valid_y)
             self.ray_best_model.fit(X, y)
 
     @dispatch(object)
@@ -137,7 +122,7 @@ class RegressionWorkflowBase(WorkflowBase):
     def predict(self, X: pd.DataFrame, is_automl: bool = False) -> np.ndarray:
         """Perform classification on samples in X by FLAML framework and RAY framework."""
         if self.naming not in RAY_FLAML:
-            y_predict = self.automl.predict(X)
+            y_predict = self._automl_refitted_model.predict(X)
             return y_predict
         else:
             y_predict = self.ray_best_model.predict(X)
@@ -151,13 +136,16 @@ class RegressionWorkflowBase(WorkflowBase):
         if self.naming not in RAY_FLAML:
             if isinstance(self.automl, MultiOutputRegressor):
                 return self.automl
-            return self.automl.model.estimator
+            return self._automl_refitted_model
         else:
             return self.ray_best_model
 
     @property
     def auto_best_config(self) -> Dict:
         """Get the best AutoML hyper-parameter configuration."""
+        refitted = getattr(self, "_automl_refitted_model", None)
+        if hasattr(refitted, "best_config"):
+            return refitted.best_config
         from sklearn.multioutput import MultiOutputRegressor
 
         if self.naming not in RAY_FLAML:
@@ -442,15 +430,21 @@ class PolynomialRegression(LinearWorkflowMixin, RegressionWorkflowBase):
         """Polynomial features."""
         poly_features = PolynomialFeatures(degree=self.degree, include_bias=self.include_bias, interaction_only=self.interaction_only, order=self.order)
         X_train_poly = poly_features.fit_transform(X_train)
-        X_test_poly = poly_features.fit_transform(X_test)
+        X_test_poly = poly_features.transform(X_test) if not X_test.empty else np.empty((0, X_train_poly.shape[1]))
+        self.fitted_feature_transformer = poly_features
+        from ..data.inference import _supervised_preprocessing
+
+        state = _supervised_preprocessing.get()
+        if state is not None:
+            state["model_config"] = {"PolynomialFeatures": poly_features.get_params()}
         poly_config = {type(poly_features).__name__: poly_features.get_params()}
         try:
             # scikit-learn >= 1.0
             self._features_name = poly_features.get_feature_names_out()
         except AttributeError:
             self._features_name = poly_features.get_feature_names()
-        X_train_poly = pd.DataFrame(X_train_poly, columns=self._features_name)
-        X_test_poly = pd.DataFrame(X_test_poly, columns=self._features_name)
+        X_train_poly = pd.DataFrame(X_train_poly, columns=self._features_name, index=X_train.index)
+        X_test_poly = pd.DataFrame(X_test_poly, columns=self._features_name, index=X_test.index)
         return poly_config, X_train_poly, X_test_poly
 
     @classmethod

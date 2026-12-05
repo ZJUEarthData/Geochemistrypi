@@ -7,7 +7,6 @@ import mlflow
 import numpy as np
 import pandas as pd
 import xgboost
-from flaml import AutoML
 from multipledispatch import dispatch
 from rich import print
 from sklearn.ensemble import AdaBoostClassifier, ExtraTreesClassifier, GradientBoostingClassifier, RandomForestClassifier
@@ -91,20 +90,13 @@ class ClassificationWorkflowBase(WorkflowBase):
     def _fit_automl(self, X: pd.DataFrame, y: pd.DataFrame) -> None:
         """Fit the configured classifier through the shared AutoML workflow."""
         if self.naming not in RAY_FLAML:
-            self.automl = AutoML()
-            if self.customized:  # When the model is not built-in in FLAML framwork
-                self.automl.add_learner(learner_name=self.customized_name, learner_class=self.customization)
-            if y.shape[1] == 1:  # FLAML's data format validation mechanism
-                y = y.squeeze()  # Convert a single dataFrame column into a series
-            self.automl.fit(X_train=X, y_train=y, **self._prepare_automl_settings(self.settings))
+            self._fit_flaml_training_only(X, y, classification=True)
         else:
             # When the model is not built-in in FLAML framework, use RAY + FLAML customization.
-            self.ray_tune(
-                ClassificationWorkflowBase.X_train,
-                ClassificationWorkflowBase.X_test,
-                ClassificationWorkflowBase.y_train,
-                ClassificationWorkflowBase.y_test,
-            )
+            from ..data.inference import automl_training_split
+
+            inner_X, valid_X, inner_y, valid_y = automl_training_split(X, y, True, self._automl_random_seed())
+            self.ray_tune(inner_X, valid_X, inner_y, valid_y)
             self.ray_best_model.fit(X, y)
 
     @dispatch(object)
@@ -117,7 +109,7 @@ class ClassificationWorkflowBase(WorkflowBase):
     def predict(self, X: pd.DataFrame, is_automl: bool = False) -> np.ndarray:
         """Perform classification on samples in X by FLAML framework."""
         if self.naming not in RAY_FLAML:
-            y_predict = self.automl.predict(X)
+            y_predict = self._automl_refitted_model.predict(X)
             return y_predict
         else:
             y_predict = self.ray_best_model.predict(X)
@@ -141,7 +133,7 @@ class ClassificationWorkflowBase(WorkflowBase):
 
             if isinstance(self.automl, MultiOutputRegressor):
                 return self.automl
-            return self.automl.model.estimator
+            return self._automl_refitted_model
         else:
             return self.ray_best_model
 
@@ -449,6 +441,7 @@ class ClassificationWorkflowBase(WorkflowBase):
         label_mapping: Optional[dict] = None,
         interactive: bool = True,
         return_config: bool = False,
+        require_training_partition: bool = False,
     ):
         if not isinstance(y, pd.DataFrame) or y.shape[1] != 1:
             raise ValueError("Classification target Y must be exactly one column.")
@@ -568,6 +561,8 @@ class ClassificationWorkflowBase(WorkflowBase):
                 y_custom[target_column] = pd.cut(source[target_column], bins=bins, labels=labels, include_lowest=True)
                 extra = {"bins": bins, "interval_closed": "right", "label_order": labels}
             elif mapping_type == "quantile":
+                if require_training_partition:
+                    raise ValueError("Quantile label thresholds require a training-partition protocol. Supply fixed interval labels for this workflow.")
                 num_classes = int(mapping.get("num_classes", 2))
                 labels = mapping.get("labels") or _default_labels(num_classes)
                 if len(labels) != num_classes:
@@ -638,6 +633,8 @@ class ClassificationWorkflowBase(WorkflowBase):
                 bins = [-float("inf")] + edges + [float("inf")]
                 y_custom, extra = _apply_mapping({"type": "interval", "bins": bins, "labels": labels}, y)
             elif strategy_num == 4:
+                if require_training_partition:
+                    raise ValueError("Quantile label thresholds require a training-partition protocol. Supply fixed interval labels for this workflow.")
                 strategy = "quantile"
                 if not pd.api.types.is_numeric_dtype(y[target_column]):
                     raise ValueError("Quantile bins require a numeric target column.")

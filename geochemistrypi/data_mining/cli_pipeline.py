@@ -53,12 +53,20 @@ from .data.data_readiness import (
 )
 from .data.feature_engineering import FeatureConstructor
 from .data.imputation import imputer
-from .data.inference import build_transform_pipeline, fit_training_transform_pipeline, model_inference, save_external_regression_evaluation, transform_feature_frame
+from .data.inference import (
+    build_transform_pipeline,
+    fit_training_transform_pipeline,
+    model_inference,
+    reset_model_preprocessing,
+    save_external_regression_evaluation,
+    set_supervised_preprocessing,
+    supervised_preprocessing_scope,
+    transform_feature_frame,
+)
 from .data.preprocessing import feature_scaler, feature_selector
-from .data.statistic import monte_carlo_simulator
 from .enum_ import DataSource
 from .plot.map_plot import WorldMapConfiguration, process_world_map
-from .plot.statistic_plot import basic_statistic, check_missing_value, correlation_plot, distribution_plot, is_null_value, log_distribution_plot, probability_plot, ratio_null_vs_filled
+from .plot.statistic_plot import basic_statistic, check_missing_value, correlation_plot, distribution_plot, is_null_value, log_distribution_plot, ratio_null_vs_filled
 from .process.classify import ClassificationModelSelection
 from .process.cluster import ClusteringModelSelection
 from .process.decompose import DecompositionModelSelection
@@ -194,6 +202,7 @@ def _close_mlflow_runs_started_by_cli(function: Callable[..., _ReturnValue]) -> 
 
 
 @_close_mlflow_runs_started_by_cli
+@supervised_preprocessing_scope
 def cli_pipeline(
     training_data_path: str,
     application_data_path: Optional[str] = None,
@@ -616,27 +625,11 @@ def cli_pipeline(
         num2option(IMPUTING_STRATEGY)
         print("Which method do you want to apply?")
         strategy_num = limit_num_input(IMPUTING_STRATEGY, SECTION[1], num_input)
-        imputation_config, data_selected_imputed_np = imputer(data_selected, IMPUTING_STRATEGY[strategy_num - 1])
-        data_selected_imputed = np2pd(data_selected_imputed_np, data_selected.columns)
-        del data_selected_imputed_np
+        imputation_config, _ = imputer(data_selected, IMPUTING_STRATEGY[strategy_num - 1], fit=False)
+        data_selected_imputed = data_selected.copy()
+        print("Imputation fitting is deferred until the analysis cohort is defined.")
         clear_output()
-        print("[bold green]-*-*- Hypothesis Testing on Imputation Method -*-*-[/bold green]")
-        print("Null Hypothesis: The distributions of the data set before and after imputing remain the same.")
-        print("Thoughts: Check which column rejects null hypothesis.")
-        print("Statistics Test Method: Kruskal Test")
-        monte_carlo_simulator(
-            data_selected,
-            data_selected_imputed,
-            sample_size=data_selected_imputed.shape[0] // 2,
-            iteration=100,
-            test="kruskal",
-            confidence=0.05,
-        )
-        probability_plot(data_selected.columns, data_selected, data_selected_imputed, process_name_column)
-        basic_info(data_selected_imputed)
-        basic_statistic(data_selected_imputed)
-        save_data(data_selected_imputed, process_name_column, "Data Selected Dropped-Imputed", GEOPI_OUTPUT_ARTIFACTS_DATA_PATH, MLFLOW_ARTIFACT_DATA_PATH)
-        del data_selected
+        print("Imputation remains deferred while feature and target roles are selected.")
         clear_output()
     else:
         # If the selected data set doesn't need imputation, which means there are no missing values.
@@ -676,6 +669,13 @@ def cli_pipeline(
         mode_num = semantic_mode_number(selected_mode_num, MODE_OPTION)
     clear_output()
     _validate_scientific_cli_selection(mode_num)
+
+    if mode_num not in (1, 2) and imputation_config:
+        from .data.inference import PipelineConstrutor
+
+        cohort_pipeline = PipelineConstrutor().chain(imputation_config)
+        imputed_cohort = transform_feature_frame(cohort_pipeline.fit(data_selected), data_selected)
+        data_selected_imputed_fe = FeatureConstructor(imputed_cohort, process_name_column).batch_build(feature_engineering_config)
 
     if mode_num == 6:
         print("[bold green]-*-*- Time Series Configuration -*-*-[/bold green]")
@@ -750,6 +750,11 @@ def cli_pipeline(
         print("Notice: Normally, please choose only one column to be tag column Y, not multiple columns.")
         print("Notice: For classification model training, the selected Y column can be existing class labels or a numeric value to be converted into user-defined classes.")
         y = create_sub_data_set(data_selected_imputed_fe, allow_empty_columns=False, require_numeric=mode_num != 2)
+        feature_builder.validate_supervised_features(list(X.columns), list(y.columns))
+        if set(X.columns).intersection(y.columns):
+            raise ValueError("Target columns must be excluded from the feature set.")
+        if y.isnull().any().any():
+            raise ValueError("Supervised targets contain missing values. Drop or correct these rows before training.")
         if scientific_execution is not None and scientific_execution.target_transformation_entries:
             save_data(
                 y.copy(),
@@ -774,6 +779,7 @@ def cli_pipeline(
                 mlflow_path=MLFLOW_ARTIFACT_DATA_PATH,
                 interactive=True,
                 return_config=True,
+                require_training_partition=True,
             )
             print("Classification target labels have been converted to contiguous integer codes for model training.")
             print("Target label mapping and class counts have been saved in the output artifacts.")
@@ -801,7 +807,7 @@ def cli_pipeline(
                 X,
                 FEATURE_SCALING_STRATEGY,
                 feature_scaling_num - 1,
-                fit=scientific_execution is None,
+                fit=False,
             )
             if X_scaled_np is not None:
                 X = np2pd(X_scaled_np, X.columns)
@@ -831,7 +837,7 @@ def cli_pipeline(
                 mode_num,
                 FEATURE_SELECTION_STRATEGY,
                 feature_selection_num - 1,
-                fit=scientific_execution is None,
+                fit=False,
             )
             if X_selected is None:
                 print("Scientific execution: feature-selector fitting is deferred " "until the model-fitting cohort is defined.")
@@ -897,11 +903,13 @@ def cli_pipeline(
                 data_name_column = train_test_data["Name Train"]
             else:
                 data_name_column = train_test_data["Name Test"]
-            save_data(value, data_name_column, key, GEOPI_OUTPUT_ARTIFACTS_DATA_PATH, MLFLOW_ARTIFACT_DATA_PATH)
+            save_data(value.copy(), data_name_column.copy(), key, GEOPI_OUTPUT_ARTIFACTS_DATA_PATH, MLFLOW_ARTIFACT_DATA_PATH)
         X_train, X_test = train_test_data["X Train"], train_test_data["X Test"]
         y_train, y_test = train_test_data["Y Train"], train_test_data["Y Test"]
         name_train, name_test = train_test_data["Name Train"], train_test_data["Name Test"]
-        if scientific_execution is not None and (feature_scaling_config or feature_selection_config):
+        supervised_transform_config = {**imputation_config, **feature_scaling_config, **feature_selection_config}
+        set_supervised_preprocessing(supervised_transform_config, X_train, y_train)
+        if supervised_transform_config:
             scientific_transform_config = {
                 **imputation_config,
                 **feature_scaling_config,
@@ -930,7 +938,7 @@ def cli_pipeline(
                 save_data(
                     scaled_X,
                     name_all,
-                    "X With Training-Fitted Scaling",
+                    "X With Scaling",
                     GEOPI_OUTPUT_ARTIFACTS_DATA_PATH,
                     MLFLOW_ARTIFACT_DATA_PATH,
                 )
@@ -1201,6 +1209,7 @@ def cli_pipeline(
         parent_directory = Path(OUTPUT_PATH) / experiment.name / run_name
         child_results = []
         for child_model in MODELS[:-1]:
+            reset_model_preprocessing()
             child_directory = parent_directory / child_model
             child_directory.mkdir(parents=True, exist_ok=True)
             try:
@@ -1255,6 +1264,8 @@ def cli_pipeline(
                         run,
                         X_train,
                         y_train,
+                        prefitted_transform_pipeline=scientific_transform_pipeline,
+                        pipeline_input_example=scientific_transform_input_example,
                     )
 
                     logger.debug("Model Inference")

@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "fixture": {
+    "path": "tests/cli_contract/fixtures/classification_baseline.csv",
+    "sha256": "8e6529c253bd8bb325d784a33a2553720823970a850da8234bbf42d04ccde2ba",
+    "rows": 80,
+    "class_counts": {
+      "0": 40,
+      "1": 40
+    },
+    "source_path": "geochemistrypi/data_mining/data/dataset/Data_Classification.xlsx",
+    "source_sha256": "c48ef3179b0b83fe3edd6f96a505cf9aea9558a8373dd42b65671d9833f1bf64",
+    "generation": "Sample 40 rows per Label with pandas GroupBy.sample(n=40, random_state=20260801), then sort by original row index.",
+    "sampling_seed": 20260801
+  },
+  "runtime": {
+    "supported_python": "3.9",
+    "generated_python": "3.9.25",
+    "generated_platform": "Windows-10-10.0.22631-SP0",
+    "geochemistrypi": "0.8.0",
+    "numpy": "1.23.5",
+    "pandas": "1.5.2",
+    "scikit_learn": "1.1.3",
+    "openpyxl": "3.0.10"
+  },
+  "cli_entry_files": {
+    "geochemistrypi/cli.py": "a1ef91b536b716c8f1cfd94ec15648a477700532965b313b57da1a80f00e41f0",
+    "geochemistrypi/data_mining/cli_pipeline.py": "096e176a4c9e471157f1d8b469025657b606dbcb9c8c29277ea0060070ad8768"
+  },
+  "cli_entry_baseline_reason": "A03 training-only preprocessing and fold-local CV. This new test fixture retains v1 intact and computes CV expectations independently with sklearn. Historical scientific records are unchanged.",
+  "cli_entry_baseline_generation": "SHA-256 of reviewed UTF-8 release-candidate source after normalizing line endings to LF; model outputs, fixture data, seeds, dependencies, and tolerances were not regenerated.",
+  "model": {
+    "name": "Logistic Regression",
+    "feature_scaling": "Standardization",
+    "feature_selection": false,
+    "automl": false,
+    "test_ratio": 0.2,
+    "split_seed": 42,
+    "hyperparameters": {
+      "penalty": "l2",
+      "C": 1,
+      "solver": "lbfgs",
+      "max_iter": 200,
+      "class_weight": null,
+      "l1_ratio": null
+    }
+  },
+  "tolerances": {
+    "model_metric_absolute": 1e-12,
+    "cross_validation_absolute": 1e-09
+  },
+  "model_metrics": {
+    "Accuracy": 0.875,
+    "Precision": 0.875,
+    "Recall": 0.875,
+    "F1 Score": 0.875,
+    "Average Method": "binary"
+  },
+  "cross_validation": {
+    "K-Fold": 10,
+    "Accuracy": {
+      "Mean": 0.6547619047619048,
+      "Standard Deviation": 0.11773081252453445
+    },
+    "Precision": {
+      "Mean": 0.7516666666666667,
+      "Standard Deviation": 0.21608254595562937
+    },
+    "Recall": {
+      "Mean": 0.6249999999999999,
+      "Standard Deviation": 0.2819820719281439
+    },
+    "F1 Score": {
+      "Mean": 0.6173809523809524,
+      "Standard Deviation": 0.1509307855966314
+    }
+  },
+  "test_predictions": [
+    {
+      "SampleID": "GEO-0972",
+      "actual_encoded": 0,
+      "predicted_encoded": 0,
+      "predicted_label": 1
+    },
+    {
+      "SampleID": "GEO-1981",
+      "actual_encoded": 1,
+      "predicted_encoded": 1,
+      "predicted_label": 0
+    },
+    {
+      "SampleID": "GEO-1656",
+      "actual_encoded": 1,
+      "predicted_encoded": 0,
+      "predicted_label": 1
+    },
+    {
+      "SampleID": "GEO-1684",
+      "actual_encoded": 1,
+      "predicted_encoded": 1,
+      "predicted_label": 0
+    },
+    {
+      "SampleID": "GEO-1445",
+      "actual_encoded": 0,
+      "predicted_encoded": 0,
+      "predicted_label": 1
+    },
+    {
+      "SampleID": "GEO-0769",
+      "actual_encoded": 0,
+      "predicted_encoded": 1,
+      "predicted_label": 0
+    },
+    {
+      "SampleID": "GEO-1822",
+      "actual_encoded": 1,
+      "predicted_encoded": 1,
+      "predicted_label": 0
+    },
+    {
+      "SampleID": "GEO-0435",
+      "actual_encoded": 0,
+      "predicted_encoded": 0,
+      "predicted_label": 1
+    },
+    {
+      "SampleID": "GEO-0896",
+      "actual_encoded": 0,
+      "predicted_encoded": 0,
+      "predicted_label": 1
+    },
+    {
+      "SampleID": "GEO-0551",
+      "actual_encoded": 0,
+      "predicted_encoded": 0,
+      "predicted_label": 1
+    },
+    {
+      "SampleID": "GEO-1088",
+      "actual_encoded": 0,
+      "predicted_encoded": 0,
+      "predicted_label": 1
+    },
+    {
+      "SampleID": "GEO-0857",
+      "actual_encoded": 0,
+      "predicted_encoded": 0,
+      "predicted_label": 1
+    },
+    {
+      "SampleID": "GEO-1566",
+      "actual_encoded": 1,
+      "predicted_encoded": 1,
+      "predicted_label": 0
+    },
+    {
+      "SampleID": "GEO-1821",
+      "actual_encoded": 1,
+      "predicted_encoded": 1,
+      "predicted_label": 0
+    },
+    {
+      "SampleID": "GEO-1599",
+      "actual_encoded": 1,
+      "predicted_encoded": 1,
+      "predicted_label": 0
+    },
+    {
+      "SampleID": "GEO-2002",
+      "actual_encoded": 1,
+      "predicted_encoded": 1,
+      "predicted_label": 0
+    }
+  ]
+}

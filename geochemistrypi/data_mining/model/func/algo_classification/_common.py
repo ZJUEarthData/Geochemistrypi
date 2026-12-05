@@ -282,7 +282,10 @@ def cross_validation(
         }
     else:
         raise ValueError(f"Unsupported classification average method: {average}")
-    scores = cross_validate(trained_model, X_train, y_train_series, scoring=scoring, cv=cv_num)
+    from ....data.inference import cross_validation_inputs
+
+    trained_model, X_train, fold_y = cross_validation_inputs(trained_model, X_train, y_train)
+    scores = cross_validate(trained_model, X_train, np.ravel(fold_y), scoring=scoring, cv=cv_num)
     del scores["fit_time"]
     del scores["score_time"]
     # the keys follow the returns of cross_validate in scikit-learn

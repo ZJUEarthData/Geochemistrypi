@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 import os
+import re
 import string
 import time
 from typing import Dict
 
+import numpy as np
 import pandas as pd
 from rich import print
 
@@ -107,7 +109,7 @@ class FeatureConstructor(object):
         feature_expression = feature_expression.replace("var", "np.var")
         feature_expression = feature_expression.replace("log", "np.log")
         try:
-            new_feature_column = eval(feature_expression)
+            new_feature_column = eval(feature_expression, {"np": np, "self": self})
             if isinstance(new_feature_column, pd.Series) or isinstance(new_feature_column, pd.DataFrame):
                 new_feature_column.name = feature_name
             else:
@@ -187,6 +189,22 @@ class FeatureConstructor(object):
             new_feature_column = self._evaluate_expression(feature_name, feature_expression)
             self.data = self.append_feature(new_feature_column)
         return self.data
+
+    def validate_supervised_features(self, features, targets):
+        """Permit row-local features whose dependency graph excludes targets."""
+        pending = list(features)
+        checked = set()
+        while pending:
+            feature = pending.pop()
+            if feature in targets:
+                raise ValueError("A supervised feature expression references the target.")
+            if feature in checked or feature not in self.config:
+                continue
+            checked.add(feature)
+            expression = self.config[feature]
+            if re.search(r"\b(mean|std|var)\s*\(", expression):
+                raise ValueError("Cohort aggregate feature expressions require an explicit training-fitted transformer.")
+            pending.extend(re.findall(r"self\.data\[['\"]([^'\"]+)['\"]\]", expression))
 
     def append_feature(self, new_feature_column: pd.Series) -> None:
         """Append the new feature to the original data."""

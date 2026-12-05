@@ -15,8 +15,8 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIRECTORY = Path(__file__).with_name("fixtures")
 DATASET_PATH = FIXTURE_DIRECTORY / "classification_baseline.csv"
 INTERACTION_PATH = FIXTURE_DIRECTORY / "classification_interaction_v1.json"
-MANIFEST_PATH = FIXTURE_DIRECTORY / "classification_output_manifest_v1.json"
-GOLDEN_PATH = FIXTURE_DIRECTORY / "classification_golden_v1.json"
+MANIFEST_PATH = FIXTURE_DIRECTORY / "classification_output_manifest_a03.json"
+GOLDEN_PATH = FIXTURE_DIRECTORY / "classification_golden_a03.json"
 ANSI_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")
 
 
