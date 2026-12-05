@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-from typing import Dict
+import math
+from typing import Dict, Optional
 
 import numpy as np
 import pandas as pd
@@ -10,7 +11,27 @@ from ....constants import SECTION
 from ....data.data_readiness import float_input, num_input
 
 
-def xgboost_manual_hyper_parameters() -> Dict:
+def _optional_float_input(label: str, *, minimum: Optional[float] = None) -> Optional[float]:
+    """Read one optional finite XGBoost value and enforce its CLI range."""
+    while True:
+        raw_value = input(f"({SECTION[2]}) ➜ {label} (press Enter to leave unset): ").strip()
+        if not raw_value:
+            return None
+        try:
+            value = float(raw_value)
+        except ValueError:
+            print("Caution: Please enter a numeric value or leave the field blank.")
+            continue
+        if not math.isfinite(value):
+            print("Caution: Please enter a finite numeric value.")
+            continue
+        if minimum is not None and value < minimum:
+            print(f"Caution: {label} must be greater than or equal to {minimum}.")
+            continue
+        return value
+
+
+def xgboost_manual_hyper_parameters(*, include_advanced: bool = True) -> Dict:
     """Manually set hyperparameters.
 
     Returns
@@ -47,6 +68,19 @@ def xgboost_manual_hyper_parameters() -> Dict:
         "alpha": alpha,
         "lambd": lambd,
     }
+    if include_advanced:
+        print("Optional advanced parameters can be left blank to retain the XGBoost default.")
+        configure_advanced = input("Configure base_score and minimum_child_weight? [y/N]: ").strip().lower()
+        while configure_advanced not in {"", "y", "yes", "n", "no"}:
+            print("Caution: Enter y to configure the parameters or n to keep the defaults.")
+            configure_advanced = input("Configure base_score and minimum_child_weight? [y/N]: ").strip().lower()
+        if configure_advanced in {"y", "yes"}:
+            base_score = _optional_float_input("base_score")
+            minimum_child_weight = _optional_float_input("minimum_child_weight", minimum=0.0)
+            if base_score is not None:
+                hyper_parameters["base_score"] = base_score
+            if minimum_child_weight is not None:
+                hyper_parameters["min_child_weight"] = minimum_child_weight
     return hyper_parameters
 
 

@@ -776,10 +776,10 @@ class XGBoostRegression(TreeWorkflowMixin, RegressionWorkflowBase):
         return configuration
 
     @classmethod
-    def manual_hyper_parameters(cls) -> Dict:
+    def manual_hyper_parameters(cls, *, include_advanced: bool = True) -> Dict:
         """Manual hyper-parameters specification."""
         print(f"[bold green]-*-*- {cls.name} - Hyper-parameters Specification -*-*-[/bold green]")
-        hyper_parameters = xgboost_manual_hyper_parameters()
+        hyper_parameters = xgboost_manual_hyper_parameters(include_advanced=include_advanced)
         clear_output()
         return hyper_parameters
 

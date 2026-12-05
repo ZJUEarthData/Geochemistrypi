@@ -30,6 +30,23 @@ from ..model.regression import (
 from ._base import ModelSelectionBase
 
 
+def _xgboost_constructor_parameters(hyper_parameters: Dict) -> Dict:
+    """Map interactive XGBoost answers to the workflow constructor fields."""
+    parameters = {
+        "n_estimators": hyper_parameters["n_estimators"],
+        "learning_rate": hyper_parameters["learning_rate"],
+        "max_depth": hyper_parameters["max_depth"],
+        "subsample": hyper_parameters["subsample"],
+        "colsample_bytree": hyper_parameters["colsample_bytree"],
+        "reg_alpha": hyper_parameters["alpha"],
+        "reg_lambda": hyper_parameters["lambd"],
+    }
+    for parameter in ("base_score", "min_child_weight"):
+        if parameter in hyper_parameters:
+            parameters[parameter] = hyper_parameters[parameter]
+    return parameters
+
+
 class RegressionModelSelection(ModelSelectionBase):
     """Simulate the normal way of training regression algorithms."""
 
@@ -77,19 +94,14 @@ class RegressionModelSelection(ModelSelectionBase):
             self.transformer_config.update(poly_config)
             self.reg_workflow.data_upload(X_train=X_train, X_test=X_test)
         elif self.model_name == "XGBoost":
-            hyper_parameters = XGBoostRegression.manual_hyper_parameters()
+            hyper_parameters = XGBoostRegression.manual_hyper_parameters(
+                include_advanced=self.scientific_execution is None,
+            )
+            constructor_parameters = _xgboost_constructor_parameters(hyper_parameters)
             self.reg_workflow = XGBoostRegression(
                 **self._constructor_parameters(
                     "xgboost",
-                    {
-                        "n_estimators": hyper_parameters["n_estimators"],
-                        "learning_rate": hyper_parameters["learning_rate"],
-                        "max_depth": hyper_parameters["max_depth"],
-                        "subsample": hyper_parameters["subsample"],
-                        "colsample_bytree": hyper_parameters["colsample_bytree"],
-                        "reg_alpha": hyper_parameters["alpha"],
-                        "reg_lambda": hyper_parameters["lambd"],
-                    },
+                    constructor_parameters,
                 )
             )
         elif self.model_name == "Decision Tree":
