@@ -11,6 +11,7 @@ import psutil
 import pytest
 from geochemistrypi_mcp import CliInteractionDriver, InteractionPlan, InteractionStep, WorkspacePathError
 from geochemistrypi_mcp.api.schemas import (
+    AnalysisRequest,
     ArtifactRequirement,
     BuiltInDatasetReference,
     ClassificationRequest,
@@ -31,7 +32,7 @@ from geochemistrypi_mcp.planning.interaction_plan import AnalysisPlanCompiler, P
 from geochemistrypi_mcp.runtime.cli_capabilities import CliCapabilityProbe
 from geochemistrypi_mcp.runtime.cli_driver import CliDriverError, CliRunResult
 from geochemistrypi_mcp.runtime.environment import EnvironmentSnapshot
-from geochemistrypi_mcp.runtime.runs import InputIntegrityError, RunManager, RunPaths, RunStateError, _normalize_stored_scientific_identity
+from geochemistrypi_mcp.runtime.runs import InputIntegrityError, RunManager, RunPaths, RunStateError, _normalize_stored_scientific_identity, _validation_request_value
 from openpyxl import Workbook
 
 
@@ -654,6 +655,234 @@ for name in ("artifacts", "metrics", "parameters", "summary"):
             )
     finally:
         manager.close()
+
+
+@pytest.fixture
+def automl_receipt_manager(tmp_path: Path):
+    dataset = tmp_path / "automl.csv"
+    dataset.write_text(
+        "ID,F1,F2,Target\n" + "".join(f"S{index},{index + 1},{index % 3 + 1},{index % 2}\n" for index in range(40)),
+        encoding="utf-8",
+    )
+    script = tmp_path / "receipt_cli.py"
+    script.write_text(
+        """import sys
+from pathlib import Path
+print('READY>', flush=True)
+input()
+root = Path('geopi_output') / sys.argv[1] / sys.argv[2]
+for name in ('artifacts', 'metrics', 'parameters', 'summary'):
+    (root / name).mkdir(parents=True)
+(root / 'summary' / 'fixture.txt').write_text('receipt lifecycle fixture', encoding='utf-8')
+""",
+        encoding="utf-8",
+    )
+    manager = _manager(tmp_path, script)
+    try:
+        yield manager, dataset
+    finally:
+        manager.close()
+
+
+@pytest.mark.parametrize(
+    "request_type,model_arguments",
+    [
+        (ClassificationRequest, {"model": {"type": "random_forest"}}),
+        (RegressionRequest, {"model": {"type": "random_forest"}}),
+        (ClassificationRequest, {}),
+        (ClassificationRequest, {"model": {"type": "logistic_regression"}}),
+        (RegressionRequest, {"model": {"type": "extra_trees"}}),
+    ],
+)
+def test_type_only_automl_validation_reference_round_trips(
+    automl_receipt_manager,
+    request_type,
+    model_arguments,
+) -> None:
+    manager, dataset = automl_receipt_manager
+    request = request_type(
+        training_dataset_path=dataset,
+        experiment_name="AutoML Receipt",
+        run_name="Round Trip",
+        identifier_column="ID",
+        feature_columns=("F1", "F2"),
+        target_column="Target",
+        tuning="automl",
+        **model_arguments,
+    )
+    first = manager.validate(request)
+    second = manager.validate(request)
+    assert first.execution_ready is True
+    assert second.validation_id == first.validation_id
+    assert second.request_hash == first.request_hash
+
+    receipt_path = manager.settings.service_state_root / "validations" / f"{first.validation_id}.json"
+    original_receipt = receipt_path.read_bytes()
+    receipt = json.loads(original_receipt)
+    assert receipt["request"]["model"] == {"type": request.model.type}
+    restored, _ = manager._load_validation_receipt(
+        first.validation_id,
+        first.request_hash,
+        expected_task=request.task,
+    )
+    assert restored.model.model_fields_set == {"type"}
+    assert restored.model_dump(mode="json") == request.model_dump(mode="json")
+    assert _validation_request_value(restored) == receipt["request"]
+    compiler = AnalysisPlanCompiler()
+    assert compiler.compile(restored, cli_executable=Path(sys.executable)) == compiler.compile(request, cli_executable=Path(sys.executable))
+
+    detail = manager.get_validation_detail(first.validation_id, first.request_hash)
+    assert detail.request_hash == first.request_hash
+    assert detail.canonical_contract_hash == first.canonical_contract_hash == receipt["canonical_contract_hash"]
+    assert detail.compiled_plan_hash == first.compiled_plan_hash == receipt["compiled_plan_hash"]
+    acknowledgement = manager.start_validated(first.validation_id, first.request_hash)
+    assert acknowledgement.started_from_validation is True
+    result = manager.get_result(acknowledgement.run_id, wait_seconds=5)
+    # This child exercises receipt replay and process lifecycle with a text output.
+    assert result.state == "succeeded"
+    assert result.contract_status == "complete"
+    assert result.cli_exit_code == 0
+    fixture_output = manager.settings.runs_root / acknowledgement.run_id / "workspace" / "geopi_output" / request.experiment_name / request.run_name / "summary" / "fixture.txt"
+    assert fixture_output.read_text(encoding="utf-8") == "receipt lifecycle fixture"
+    assert acknowledgement.request_hash == result.request_hash == first.request_hash
+    assert result.canonical_contract_hash == first.canonical_contract_hash
+    request_record = json.loads((manager.settings.runs_root / acknowledgement.run_id / "wrapper" / "request.json").read_text(encoding="utf-8"))
+    assert request_record["request"] == receipt["request"]
+    assert request_record["validation"]["validation_id"] == first.validation_id
+    assert request_record["validation"]["request_hash"] == first.request_hash
+    assert receipt_path.read_bytes() == original_receipt
+
+
+@pytest.mark.parametrize("request_type", [ClassificationRequest, RegressionRequest])
+@pytest.mark.parametrize("failure", ["tampered", "expired", "dataset_changed", "wrong_hash"])
+def test_automl_validation_reference_rejects_changed_identity(
+    automl_receipt_manager,
+    request_type,
+    failure: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manager, dataset = automl_receipt_manager
+    request = request_type(
+        training_dataset_path=dataset,
+        experiment_name="AutoML Receipt",
+        run_name="Identity Rejection",
+        identifier_column="ID",
+        feature_columns=("F1", "F2"),
+        target_column="Target",
+        tuning="automl",
+        model={"type": "random_forest"},
+    )
+    preview = manager.validate(request)
+    receipt_path = manager.settings.service_state_root / "validations" / f"{preview.validation_id}.json"
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    request_hash = preview.request_hash
+    error_type = RunStateError
+    if failure == "tampered":
+        receipt["request"]["model"]["number_of_estimators"] = 7
+        receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+        message = "integrity"
+        with pytest.raises(RunStateError, match=message):
+            manager.get_validation_detail(preview.validation_id, request_hash)
+    elif failure == "expired":
+        monkeypatch.setattr(time, "time", lambda: receipt["expires_at_epoch"] + 1)
+        # Stored detail remains readable after expiry; execution requires renewal.
+        assert manager.get_validation_detail(preview.validation_id, request_hash).request_hash == request_hash
+        message = "expired"
+    elif failure == "dataset_changed":
+        dataset.write_text(dataset.read_text(encoding="utf-8") + "E,5,6,1\n", encoding="utf-8")
+        error_type = InputIntegrityError
+        message = "changed since validation"
+    else:
+        request_hash = "f" * 64
+        message = "request hash"
+    with pytest.raises(error_type, match=message):
+        manager.start_validated(preview.validation_id, request_hash)
+    assert not list(manager.settings.runs_root.glob("run-*"))
+
+
+@pytest.mark.parametrize("request_type", [ClassificationRequest, RegressionRequest])
+@pytest.mark.parametrize("number_of_estimators", [100, 7])
+def test_automl_still_rejects_explicit_manual_defaults(
+    automl_receipt_manager,
+    request_type,
+    number_of_estimators: int,
+) -> None:
+    _, dataset = automl_receipt_manager
+    with pytest.raises(ValueError, match="manual model settings"):
+        request_type(
+            training_dataset_path=dataset,
+            experiment_name="AutoML Receipt",
+            run_name="Manual Conflict",
+            identifier_column="ID",
+            feature_columns=("F1", "F2"),
+            target_column="Target",
+            tuning="automl",
+            model={"type": "random_forest", "number_of_estimators": number_of_estimators},
+        )
+
+
+@pytest.mark.parametrize("request_type", [ClassificationRequest, RegressionRequest])
+def test_validation_serialization_preserves_manual_model_defaults(
+    automl_receipt_manager,
+    request_type,
+) -> None:
+    _, dataset = automl_receipt_manager
+    request = request_type(
+        training_dataset_path=dataset,
+        experiment_name="AutoML Receipt",
+        run_name="Manual Defaults",
+        identifier_column="ID",
+        feature_columns=("F1", "F2"),
+        target_column="Target",
+        model={"type": "random_forest"},
+    )
+    value = _validation_request_value(request)
+    assert value == request.model_dump(mode="json")
+    assert value["model"]["number_of_estimators"] == 100
+    assert value["model"]["maximum_depth"] == 4
+    restored = AnalysisRequest.model_validate(value).root
+    assert _validation_request_value(restored) == value
+    compiler = AnalysisPlanCompiler()
+    assert compiler.compile(restored, cli_executable=Path(sys.executable)) == compiler.compile(request, cli_executable=Path(sys.executable))
+
+
+def test_automl_still_rejects_unsupported_default_regression_model(
+    automl_receipt_manager,
+) -> None:
+    _, dataset = automl_receipt_manager
+    with pytest.raises(ValueError, match="does not offer AutoML for linear_regression"):
+        RegressionRequest(
+            training_dataset_path=dataset,
+            experiment_name="AutoML Receipt",
+            run_name="Unsupported Default",
+            identifier_column="ID",
+            feature_columns=("F1", "F2"),
+            target_column="Target",
+            tuning="automl",
+        )
+
+
+@pytest.mark.parametrize("request_type", [ClassificationRequest, RegressionRequest])
+def test_all_models_validation_serialization_still_omits_legacy_defaults(
+    automl_receipt_manager,
+    request_type,
+) -> None:
+    _, dataset = automl_receipt_manager
+    request = request_type(
+        training_dataset_path=dataset,
+        experiment_name="AutoML Receipt",
+        run_name="All Models",
+        identifier_column="ID",
+        feature_columns=("F1", "F2"),
+        target_column="Target",
+        model_selection={"mode": "all", "tuning": "automl"},
+    )
+    value = _validation_request_value(request)
+    assert "model" not in value
+    assert "tuning" not in value
+    restored = AnalysisRequest.model_validate(value).root
+    assert restored.model_selection == request.model_selection
+    assert _validation_request_value(restored) == value
 
 
 def test_multirow_header_validation_receipt_replays_without_mutually_exclusive_default(

@@ -463,6 +463,13 @@ def _validation_request_value(request: Any) -> dict[str, Any]:
         # signed receipt must round-trip through the same strict public schema.
         value.pop("model", None)
         value.pop("tuning", None)
+    elif getattr(request, "tuning", None) == "automl":
+        # AutoML accepts explicit model fields only for the type discriminator.
+        # Preserve explicit inputs without turning implicit defaults into inputs.
+        value["model"] = request.model.model_dump(
+            mode="json",
+            include=request.model.model_fields_set | {"type"},
+        )
 
     def normalize(item: Any) -> None:
         if isinstance(item, dict):
