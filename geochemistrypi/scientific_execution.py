@@ -576,8 +576,8 @@ class ScientificExecutionContract:
         confusion_matrix_normalization = value["confusion_matrix_normalization"]
         if confusion_matrix_normalization is not None and confusion_matrix_normalization not in _CONFUSION_MATRIX_NORMALIZATIONS:
             raise ScientificExecutionContractError("confusion_matrix_normalization must be null, true, predicted, or all.")
-        if evaluation_mode == "external_labeled" and (workflow_family != "supervised_learning" or workflow_mode != "regression"):
-            raise ScientificExecutionContractError("external_labeled evaluation is registered only for supervised regression.")
+        if evaluation_mode == "external_labeled" and workflow_family != "supervised_learning":
+            raise ScientificExecutionContractError("external_labeled evaluation requires supervised learning.")
         if workflow_family != "supervised_learning" and confusion_matrix_normalization is not None:
             raise ScientificExecutionContractError("Confusion-matrix normalization is available only for supervised learning.")
         if confusion_matrix_normalization is not None and workflow_mode != "classification":
@@ -601,6 +601,8 @@ class ScientificExecutionContract:
             raise ScientificExecutionContractError("External evaluation target names must be unique.")
         if evaluation_mode == "external_labeled" and not external_targets:
             raise ScientificExecutionContractError("external_labeled evaluation requires target columns.")
+        if evaluation_mode == "external_labeled" and workflow_mode == "classification" and len(external_targets) != 1:
+            raise ScientificExecutionContractError("External classification evaluation requires exactly one target column.")
         if evaluation_mode != "external_labeled" and external_targets:
             raise ScientificExecutionContractError("External evaluation targets are valid only for external_labeled evaluation.")
         raw_transformations = value["target_transformations"]
@@ -982,7 +984,9 @@ def save_scientific_execution_attestation(
         elif aggregate_positive is not None or metric_record.get("aggregate_semantic_positive_label") is not None:
             raise ScientificExecutionContractError("Non-binary aggregate metrics cannot consume a positive class.")
         consumers = metric_record.get("consumers")
-        required_consumers = {"holdout_score", "cross_validation"}
+        required_consumers = {"holdout_score"}
+        if contract.evaluation_mode != "external_labeled":
+            required_consumers.add("cross_validation")
         if class_count == 2:
             required_consumers.update({"precision_recall", "precision_recall_threshold", "roc"})
             classes = [_json_safe(item) for item in getattr(estimator, "classes_", ())]

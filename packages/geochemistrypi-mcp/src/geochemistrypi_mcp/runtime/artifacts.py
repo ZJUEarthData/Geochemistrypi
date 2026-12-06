@@ -232,12 +232,16 @@ def _classification_metric_semantics_failure(
         return "classification curve metric semantics are incomplete"
 
     consumers = value["consumers"]
-    required_consumers = {"holdout_score", "cross_validation"}
+    required_consumers = {"holdout_score"}
+    if contract.get("evaluation_mode") != "external_labeled":
+        required_consumers.add("cross_validation")
     if curve_is_present:
         required_consumers.update({"precision_recall", "precision_recall_threshold", "roc"})
     if not isinstance(consumers, dict) or not required_consumers.issubset(consumers):
         return "classification metric semantics are missing required consumers"
     for name in ("holdout_score", "cross_validation"):
+        if name not in required_consumers:
+            continue
         consumer = consumers[name]
         if (
             not isinstance(consumer, dict)
@@ -526,6 +530,8 @@ def _requirement_content_failure(
 
 
 def _media_type(path: Path) -> str:
+    if path.name.casefold().startswith("skipped binary plots -"):
+        return "text/plain"
     known = {
         ".csv": "text/csv",
         ".joblib": "application/x-joblib",

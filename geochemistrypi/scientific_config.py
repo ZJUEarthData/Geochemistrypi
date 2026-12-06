@@ -41,9 +41,7 @@ def _evaluation_modes_for(
     method: str,
 ) -> Tuple[str, ...]:
     if workflow_family == "supervised_learning":
-        if workflow_mode == "regression":
-            return ("external_labeled", "internal_holdout")
-        return ("internal_holdout",)
+        return ("external_labeled", "internal_holdout")
     if workflow_family == "clustering":
         return ("training_clustering",)
     if workflow_family == "dimension_reduction":
@@ -235,7 +233,7 @@ def _cross_field_constraints() -> Tuple[Dict[str, Any], ...]:
             },
             "then": {
                 "properties": {
-                    "split_strategy": {"enum": sorted(_SPLIT_STRATEGIES)},
+                    "split_strategy": {"enum": [None, *sorted(_SPLIT_STRATEGIES)]},
                     "classification_metric_average": {
                         "type": "string",
                         "enum": sorted(_CLASSIFICATION_METRIC_AVERAGES),
@@ -287,6 +285,20 @@ def _cross_field_constraints() -> Tuple[Dict[str, Any], ...]:
                     "external_evaluation_target_columns": {"maxItems": 0},
                 }
             },
+        },
+        {
+            "if": {
+                "properties": {"workflow_mode": {"const": "classification"}, "evaluation_mode": {"const": "internal_holdout"}},
+                "required": ["workflow_mode", "evaluation_mode"],
+            },
+            "then": {"properties": {"split_strategy": {"enum": sorted(_SPLIT_STRATEGIES)}}},
+        },
+        {
+            "if": {
+                "properties": {"workflow_mode": {"const": "classification"}, "evaluation_mode": {"const": "external_labeled"}},
+                "required": ["workflow_mode", "evaluation_mode"],
+            },
+            "then": {"properties": {"external_evaluation_target_columns": {"minItems": 1, "maxItems": 1}}},
         },
         {
             "if": {
@@ -406,7 +418,7 @@ def scientific_execution_json_schema() -> Dict[str, Any]:
             "maxLength": 128,
             "pattern": r"^(?=.*\S)[^\r\n]+$",
             "default": None,
-            "description": ("Identifier column for external-labelled regression evaluation; null " "for every other evaluation mode."),
+            "description": ("Identifier column for external-labelled supervised evaluation; null " "for every other evaluation mode."),
         },
         "external_evaluation_target_columns": {
             "type": "array",
@@ -419,7 +431,7 @@ def scientific_execution_json_schema() -> Dict[str, Any]:
                 "maxLength": 128,
                 "pattern": r"^(?=.*\S)[^\r\n]+$",
             },
-            "description": ("Ordered target columns for external-labelled regression evaluation; " "empty for every other evaluation mode."),
+            "description": ("Ordered target columns for external-labelled supervised evaluation; " "classification requires one target, empty for every other evaluation mode."),
         },
         "target_transformations": {
             "type": "object",

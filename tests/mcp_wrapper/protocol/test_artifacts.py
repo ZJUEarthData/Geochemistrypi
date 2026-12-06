@@ -41,6 +41,21 @@ def _attestation_source(*, workflow_mode: str = "classification") -> dict:
     }
 
 
+def test_classification_attestation_consumers_follow_evaluation_mode():
+    from geochemistrypi_mcp.runtime.artifacts import _classification_metric_semantics_failure
+
+    contract = _attestation_source()
+    record = _attestation_record(contract, _canonical_sha256(contract))
+    metrics = record["classification_metric_semantics"]
+    assert _classification_metric_semantics_failure(metrics, contract) is None
+    del metrics["consumers"]["cross_validation"]
+    assert "missing required consumers" in _classification_metric_semantics_failure(metrics, contract)
+    contract["evaluation_mode"] = "external_labeled"
+    assert _classification_metric_semantics_failure(metrics, contract) is None
+    del metrics["consumers"]["holdout_score"]
+    assert "missing required consumers" in _classification_metric_semantics_failure(metrics, contract)
+
+
 def _attestation_record(
     source: dict,
     source_sha256: str,

@@ -428,6 +428,23 @@ instead of assuming column 1. Both aggregate and curve semantics are recorded
 and independently checked by the scientific execution attestation for all 11
 manual classification models.
 
+Classification also accepts `evaluation.mode="external_labeled"` with a
+separate `evaluation_dataset` or `evaluation_dataset_path`. This mode fits
+every prepared training row and evaluates the supplied labeled cohort.
+Training-fitted preprocessing and the training label definition are reused
+for evaluation. Sample identifiers must be disjoint, and evaluation labels
+must belong to the fitted training classes. The scientific execution record
+contains no internal split seed, and this mode skips the internal
+cross-validation diagnostic. `Split Membership.xlsx` records training rows,
+and `External Evaluation Membership.xlsx` records evaluated rows.
+
+Binary classification retains its ROC and precision-recall artifact
+requirements. Multiclass runs instead require the native skipped-binary-plots
+applicability record, together with the model, predictions, classification
+report, and confusion matrix. Outer-fold orchestration and nested parameter
+search remain explicit experiment procedures, with one MCP run per supplied
+training/evaluation pair.
+
 Regression exposes all 15 single-model CLI families and the exact all-model
 branch. Every target must be a finite numeric column. Holdout results retain the
 legacy uniformly averaged metrics and add a named `Per Target` section;

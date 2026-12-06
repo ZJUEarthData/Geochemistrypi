@@ -209,6 +209,9 @@ class ClassificationWorkflowBase(WorkflowBase):
         metric_configuration: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Perform cross validation on the model."""
+        contract = active_scientific_execution()
+        if contract is not None and contract.evaluation_mode == "external_labeled":
+            return
         print(f"-----* {graph_name} *-----")
         print(f"K-Folds: {cv_num}")
         scores = cross_validation(

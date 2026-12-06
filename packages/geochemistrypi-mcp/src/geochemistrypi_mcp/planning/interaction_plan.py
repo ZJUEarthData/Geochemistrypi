@@ -325,7 +325,7 @@ def _scientific_execution_contract_json(
         return None
     model_type = request.model.type
     supervised = request.task in {"classification", "regression"}
-    external_labeled_training = request.task == "regression" and request.evaluation.mode == "external_labeled"
+    external_labeled_training = supervised and request.evaluation.mode == "external_labeled"
     split_seed = (request.reproducibility.split_seed if request.reproducibility.split_seed is not None else _CLI_FIXED_RANDOM_SEED) if supervised and not external_labeled_training else None
     seeded_model = _manual_model_seed_policy(request) == "bound"
     model_seed = (request.reproducibility.model_seed if request.reproducibility.model_seed is not None else _CLI_FIXED_RANDOM_SEED) if seeded_model else None
@@ -359,7 +359,9 @@ def _scientific_execution_contract_json(
         "evaluation_mode": evaluation_mode,
         "confusion_matrix_normalization": (None if request.evaluation.confusion_matrix_normalization in {None, "none"} else request.evaluation.confusion_matrix_normalization),
         "external_evaluation_identifier_column": (request.evaluation.external_identifier_column if evaluation_mode == "external_labeled" else None),
-        "external_evaluation_target_columns": (list(request.resolved_target_columns) if evaluation_mode == "external_labeled" else []),
+        "external_evaluation_target_columns": (
+            ([request.target_column] if request.task == "classification" else list(request.resolved_target_columns)) if evaluation_mode == "external_labeled" else []
+        ),
         "target_transformations": {
             column: transformation.model_dump(mode="json")
             for column, transformation in getattr(
@@ -982,19 +984,21 @@ def _scan_training_dataset(path: Path, columns: tuple[str, ...], request: Classi
         class_labels_by_key.setdefault(key, _semantic_label_identity(label))
     if len(class_counts) < 2:
         raise PlanCompilationError("Classification requires at least two final classes after label customization.")
-    too_small = {label: count for label, count in class_counts.items() if count < 2}
-    if too_small:
-        raise PlanCompilationError(f"Each final class must have at least 2 samples for stratified splitting; too-small classes: {too_small}")
-    test_size = math.ceil(kept_rows * request.test_ratio)
-    train_size = kept_rows - test_size
-    if min(test_size, train_size) < len(class_counts):
-        raise PlanCompilationError(
-            f"test_ratio={request.test_ratio} produces {train_size} training and {test_size} test rows, but each split needs at least {len(class_counts)} rows for stratification."
-        )
+    train_size = kept_rows
+    if request.evaluation.mode != "external_labeled":
+        too_small = {label: count for label, count in class_counts.items() if count < 2}
+        if too_small:
+            raise PlanCompilationError(f"Each final class must have at least 2 samples for stratified splitting; too-small classes: {too_small}")
+        test_size = math.ceil(kept_rows * request.test_ratio)
+        train_size = kept_rows - test_size
+        if min(test_size, train_size) < len(class_counts):
+            raise PlanCompilationError(
+                f"test_ratio={request.test_ratio} produces {train_size} training and {test_size} test rows, but each split needs at least {len(class_counts)} rows for stratification."
+            )
     if unresolved_missing and request.model.type not in MODELS_SUPPORTING_MISSING_VALUES:
         raise PlanCompilationError(f"Unprocessed missing values remain in {sorted(unresolved_missing)}; the public CLI only offers XGBoost for this classification branch.")
     if request.model.type == "k_nearest_neighbors" and request.model.number_of_neighbors > train_size:
-        raise PlanCompilationError(f"number_of_neighbors={request.model.number_of_neighbors} exceeds the {train_size} training rows produced by the requested split.")
+        raise PlanCompilationError(f"number_of_neighbors={request.model.number_of_neighbors} exceeds the {train_size} available training rows.")
     return _DatasetProfile(
         kept_rows,
         class_counts,
@@ -2186,7 +2190,11 @@ class ClassificationPlanCompiler:
             expected_output_relative_paths=(
                 str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "model" / f"{model_display}.joblib"),
                 str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "model" / "Transform Pipeline.joblib"),
-                str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "image" / "model_output" / f"Precision-Recall vs. Threshold Diagram - {model_display}.png"),
+                *(
+                    (str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "image" / "model_output" / f"Precision-Recall vs. Threshold Diagram - {model_display}.png"),)
+                    if len(profile.class_counts) == 2
+                    else (str(Path("geopi_output") / request.experiment_name / request.run_name / "metrics" / f"Skipped Binary Plots - {model_display}.txt"),)
+                ),
                 str(Path("geopi_output") / request.experiment_name / request.run_name / "metrics" / f"Model Score - {model_display}.txt"),
                 str(Path("geopi_output") / request.experiment_name / request.run_name / "metrics" / f"Classification Report - {model_display}.txt"),
                 str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "image" / "model_output" / f"Confusion Matrix - {model_display}.png"),
@@ -2194,7 +2202,11 @@ class ClassificationPlanCompiler:
                 str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "data" / "Target Label Mapping.xlsx"),
                 str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "data" / "Y Test.xlsx"),
                 str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "data" / "Y Test Predict Decoded.xlsx"),
-                str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "image" / "model_output" / "ROC Curve - Probabilities.xlsx"),
+                *(
+                    (str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "image" / "model_output" / "ROC Curve - Probabilities.xlsx"),)
+                    if len(profile.class_counts) == 2
+                    else ()
+                ),
                 *(
                     (
                         str(Path("geopi_output") / request.experiment_name / request.run_name / "artifacts" / "image" / "model_output" / f"Feature Importance Diagram - {model_display}.png"),
@@ -2574,7 +2586,7 @@ class ClassificationPlanCompiler:
                 timeout_seconds=180,
             )
         )
-        if getattr(request, "task", None) == "regression" and request.evaluation.mode == "external_labeled":
+        if request.evaluation.mode == "external_labeled":
             steps.append(
                 InteractionStep(
                     "continue_after_external_training_scope",
@@ -4398,7 +4410,10 @@ class AnalysisPlanCompiler:
                     )
             elif request.task == "classification":
                 display_name = MODEL_DISPLAY_NAMES[model_type]
-                additional_paths.append(str(output_root / "metrics" / f"Cross Validation - {display_name}.txt"))
+                if request.evaluation.mode != "external_labeled":
+                    additional_paths.append(str(output_root / "metrics" / f"Cross Validation - {display_name}.txt"))
+                else:
+                    additional_paths.append(str(output_root / "artifacts" / "data" / "External Evaluation Membership.xlsx"))
                 normalization = request.evaluation.confusion_matrix_normalization
                 if normalization not in {None, "none"}:
                     normalized_name = f"Normalized Confusion Matrix ({normalization}) - {display_name}"

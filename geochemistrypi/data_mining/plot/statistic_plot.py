@@ -125,17 +125,22 @@ def log_distribution_plot(col: pd.Index, df: pd.DataFrame, name_column: str) -> 
     df : pd.DataFrame
         The data set.
     """
-    # Replace -1 with -1.0001
-    df[col] = df[col].replace(-1, -1.0001)
-
-    # Log transform the required columns
-    df_log_transformed = df[col].applymap(lambda x: np.log(x + 1))
+    # This optional diagnostic must not modify scientific inputs or evaluate
+    # logarithms outside their domain. Keep excluded values visible as missing
+    # entries in the exported diagnostic table.
+    numeric = df[col].copy()
+    valid = np.isfinite(numeric) & (numeric > -1)
+    df_log_transformed = np.log1p(numeric.where(valid))
 
     n = int(np.sqrt(len(col))) + 1
     plt.figure(figsize=(n * 2, n * 2))
     for i in range(len(col)):
         plt.subplot(n, n, i + 1)
-        plt.hist(df_log_transformed[col[i]])
+        values = df_log_transformed[col[i]].dropna()
+        plt.hist(values)
+        excluded = int((~valid[col[i]]).sum())
+        if excluded:
+            print(f"Log histogram '{col[i]}': excluded {excluded} non-finite or out-of-domain values from this diagnostic.")
         plt.title(col[i])
 
     print("Successfully draw the distribution plot after log transformation of the selected columns.")

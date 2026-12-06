@@ -258,7 +258,11 @@ def describe_scientific_output(relative_path: str, workflow_family: str | None =
         ".joblib": "fitted_model",
     }.get(suffix, "scientific_artifact")
     output_role = "scientific.output"
-    if "reference anomaly event associations" in name:
+    if name.startswith("skipped binary plots -"):
+        media_type = "text/plain"
+        scientific_type = "applicability_record"
+        output_role = "evaluation.applicability"
+    elif "reference anomaly event associations" in name:
         scientific_type = "event_association_table"
         output_role = "reference_anomaly.event_associations"
     elif "reference anomaly artifact index" in name:
@@ -577,7 +581,7 @@ def assess_scientific_compatibility(
         configured_evaluation_mode = None
         if plan.scientific_execution_contract_json is not None:
             configured_evaluation_mode = json.loads(plan.scientific_execution_contract_json).get("evaluation_mode")
-        if request.task != "regression" or configured_evaluation_mode != "external_labeled":
+        if request.task not in {"regression", "classification"} or configured_evaluation_mode != "external_labeled":
             blockers.append(f"The current CLI adapter does not implement the requested {evaluation.mode} " "evaluation contract as a distinct auditable stage.")
             scientific_unmet = True
     requested_folds = getattr(evaluation, "folds", None)

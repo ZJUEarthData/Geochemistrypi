@@ -838,6 +838,31 @@ def test_metric_only_attestation_verifies_each_registered_estimator_identity(tmp
     assert record["estimator_identity"]["observed"]["qualname"] == record["estimator_identity"]["expected"]["class_name"]
 
 
+def test_external_classification_attestation_requires_only_declared_evaluation(tmp_path: Path) -> None:
+    contract_path = _write_contract(
+        tmp_path,
+        _contract(
+            workflow_mode="classification",
+            method="support_vector_machine",
+            split_strategy=None,
+            split_seed=None,
+            model_seed=0,
+            evaluation_mode="external_labeled",
+            external_evaluation_target_columns=["Label"],
+            target_transformations={},
+            classification_metric_average="macro",
+            model_parameters={},
+        ),
+    )
+    metrics = _binary_metric_configuration("macro")
+    del metrics["consumers"]["cross_validation"]
+    with scientific_execution_context(contract_path):
+        save_scientific_execution_attestation(_classification_estimator("support_vector_machine", {"random_state": 0}), str(tmp_path), metrics)
+        del metrics["consumers"]["holdout_score"]
+        with pytest.raises(ScientificExecutionContractError, match="holdout_score"):
+            save_scientific_execution_attestation(_classification_estimator("support_vector_machine", {"random_state": 0}), str(tmp_path), metrics)
+
+
 def test_attestation_verifies_actual_estimator_parameters(tmp_path: Path) -> None:
     contract_path = _write_contract(tmp_path, _contract())
     output = tmp_path / "parameters"

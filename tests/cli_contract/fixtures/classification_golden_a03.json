@@ -25,9 +25,9 @@
   },
   "cli_entry_files": {
     "geochemistrypi/cli.py": "a1ef91b536b716c8f1cfd94ec15648a477700532965b313b57da1a80f00e41f0",
-    "geochemistrypi/data_mining/cli_pipeline.py": "096e176a4c9e471157f1d8b469025657b606dbcb9c8c29277ea0060070ad8768"
+    "geochemistrypi/data_mining/cli_pipeline.py": "84b54e7e0f8b4a67333c12e30d855deef6da2d781088896d2c859aea25b7a63c"
   },
-  "cli_entry_baseline_reason": "A03 training-only preprocessing and fold-local CV. This new test fixture retains v1 intact and computes CV expectations independently with sklearn. Historical scientific records are unchanged.",
+  "cli_entry_baseline_reason": "A03 training-only preprocessing and fold-local CV, plus explicit external classification evaluation. The existing holdout interaction, numerical expectations, and artifact contract passed a real public CLI run before updating this source fingerprint. Historical scientific records and v1 remain intact.",
   "cli_entry_baseline_generation": "SHA-256 of reviewed UTF-8 release-candidate source after normalizing line endings to LF; model outputs, fixture data, seeds, dependencies, and tolerances were not regenerated.",
   "model": {
     "name": "Logistic Regression",

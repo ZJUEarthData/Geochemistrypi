@@ -4,6 +4,7 @@ from typing import Optional
 
 import pandas as pd
 
+from .....scientific_execution import semantic_label_identity
 from ....utils.base import save_data, save_data_without_data_identifier, save_text
 
 
@@ -53,6 +54,35 @@ def decode_predictions(predictions: pd.DataFrame, label_config: Optional[dict]) 
     pred_col = decoded.columns[0]
     decoded[f"{pred_col}_decoded"] = decoded[pred_col].map(lambda value: code_to_label.get(str(int(value)), code_to_label.get(str(value), value)))
     return decoded
+
+
+def encode_external_targets(actual: pd.DataFrame, label_config: dict) -> pd.DataFrame:
+    """Apply the training label definition without learning from evaluation rows."""
+    target = label_config["target_column"]
+    if target not in actual.columns:
+        raise ValueError(f"External classification data is missing target column: {target}")
+    values = actual[target].copy()
+    if values.isna().any():
+        raise ValueError("External classification targets contain missing labels.")
+    strategy = label_config["strategy"]
+    if strategy in {"interval", "quantile"}:
+        values = pd.cut(values, bins=label_config["bins"], labels=label_config["label_order"], include_lowest=True)
+    elif strategy == "dict":
+        mapped = values.map(lambda value: label_config["original_to_custom_label"].get(str(value)))
+        codes = mapped.map(label_config["custom_label_to_code"])
+        if codes.isna().any():
+            raise ValueError("External classification labels are outside the training label mapping.")
+        return pd.DataFrame({target: codes.astype(int)}, index=actual.index)
+    elif strategy not in {"encode_original", "unchanged"}:
+        raise ValueError(f"Unsupported fitted classification label strategy: {strategy}")
+    if values.isna().any():
+        raise ValueError("External classification labels are outside the training label intervals.")
+    records = label_config["typed_label_records"]
+    identities = {json.dumps(record["semantic_label"], sort_keys=True): record["encoded_label"] for record in records}
+    codes = values.map(lambda value: identities.get(json.dumps(semantic_label_identity(value), sort_keys=True)))
+    if codes.isna().any():
+        raise ValueError("External classification labels are absent from the training classes.")
+    return pd.DataFrame({target: codes.astype(int)}, index=actual.index)
 
 
 def save_decoded_predictions(predictions: pd.DataFrame, name_column: pd.Series, label_config: Optional[dict], df_name: str, local_path: str, mlflow_path: Optional[str] = None) -> None:

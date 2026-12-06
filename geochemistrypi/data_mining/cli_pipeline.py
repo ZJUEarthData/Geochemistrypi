@@ -65,6 +65,7 @@ from .data.inference import (
 )
 from .data.preprocessing import feature_scaler, feature_selector
 from .enum_ import DataSource
+from .model.func.algo_classification._traceability import encode_external_targets
 from .plot.map_plot import WorldMapConfiguration, process_world_map
 from .plot.statistic_plot import basic_statistic, check_missing_value, correlation_plot, distribution_plot, is_null_value, log_distribution_plot, ratio_null_vs_filled
 from .process.classify import ClassificationModelSelection
@@ -850,10 +851,10 @@ def cli_pipeline(
             feature_selection_config = {}
         clear_output()
 
-        # External labeled regression evaluates a model fitted on the complete
+        # External labeled evaluation fits a model on the complete
         # prepared training cohort.  It must not silently reserve an internal
         # holdout because that changes the declared training population.
-        external_labeled_training = mode_num == 1 and scientific_execution is not None and scientific_execution.evaluation_mode == "external_labeled"
+        external_labeled_training = scientific_execution is not None and scientific_execution.evaluation_mode == "external_labeled"
         print("[bold green]-*-*- Data Split - Train Set and Test Set -*-*-[/bold green]")
         if external_labeled_training:
             print("External labeled evaluation uses every prepared training row " "for model fitting.")
@@ -1096,6 +1097,27 @@ def cli_pipeline(
         # If the model is unsupervised learning, then don't allow the user to use model inference.
         inference_data_fe_selected = None
 
+    if mode_num == 2 and scientific_execution is not None and scientific_execution.evaluation_mode == "external_labeled":
+        if inference_data_fe_selected is None:
+            raise ValueError("External labeled classification requires evaluation data.")
+        evaluation_features = inference_data_fe_selected.dropna() if drop_rows_with_missing_value_flag else inference_data_fe_selected
+        if evaluation_features.empty:
+            raise ValueError("External classification evaluation contains no usable rows.")
+        X_test = transform_feature_frame(scientific_transform_pipeline, evaluation_features) if scientific_transform_pipeline is not None else evaluation_features.copy()
+        y_test = encode_external_targets(inference_data.loc[evaluation_features.index], label_config)
+        name_test = inference_data.loc[evaluation_features.index, application_identifier_column]
+        if name_train.isin(name_test).any():
+            raise ValueError("External classification training and evaluation sample identifiers overlap.")
+        save_data(X_test.copy(), name_test.copy(), "X Test", GEOPI_OUTPUT_ARTIFACTS_DATA_PATH, MLFLOW_ARTIFACT_DATA_PATH)
+        save_data(y_test.copy(), name_test.copy(), "Y Test", GEOPI_OUTPUT_ARTIFACTS_DATA_PATH, MLFLOW_ARTIFACT_DATA_PATH)
+        save_data(
+            pd.DataFrame({"Split": ["external_test"] * len(name_test)}, index=name_test.index),
+            name_test.copy(),
+            "External Evaluation Membership",
+            GEOPI_OUTPUT_ARTIFACTS_DATA_PATH,
+            MLFLOW_ARTIFACT_DATA_PATH,
+        )
+
     # <--- Model Training --->
     # In this section, there are two scenarios which are either choosing one model to run or choosing all models.
     # In both scenarios, after the model training is finished, the transform pipeline will be created.
@@ -1176,7 +1198,7 @@ def cli_pipeline(
                     transform_pipeline,
                     y_columns=list(y.columns) if y.shape[1] > 1 else None,
                 )
-            if scientific_execution is not None and scientific_execution.evaluation_mode == "external_labeled":
+            if mode_num == 1 and scientific_execution is not None and scientific_execution.evaluation_mode == "external_labeled":
                 if inference_predictions is None:
                     raise ValueError("External labeled evaluation did not produce predictions.")
                 target_columns = list(scientific_execution.external_evaluation_target_columns)
