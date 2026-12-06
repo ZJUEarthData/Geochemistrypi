@@ -691,6 +691,7 @@ for name in ('artifacts', 'metrics', 'parameters', 'summary'):
         (RegressionRequest, {"model": {"type": "random_forest"}}),
         (ClassificationRequest, {}),
         (ClassificationRequest, {"model": {"type": "logistic_regression"}}),
+        (ClassificationRequest, {"model": {"type": "xgboost"}}),
         (RegressionRequest, {"model": {"type": "extra_trees"}}),
     ],
 )

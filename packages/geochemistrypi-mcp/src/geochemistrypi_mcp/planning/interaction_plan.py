@@ -80,6 +80,10 @@ def _applicable_model_parameters(request: Any) -> dict[str, Any]:
     """Return only controls that the selected public CLI branch consumes."""
     parameters = request.model.model_dump(mode="json")
     model = request.model
+    if request.task == "classification" and model.type == "xgboost":
+        for name in ("base_score", "minimum_child_weight"):
+            if parameters.get(name) is None:
+                parameters.pop(name, None)
     if model.type == "k_nearest_neighbors":
         if model.algorithm not in {"ball_tree", "kd_tree"}:
             parameters.pop("leaf_size", None)
@@ -2002,6 +2006,11 @@ class ClassificationPlanCompiler:
         selected_names = tuple(column for column in columns if column == request.target_column or column in request.feature_columns)
         engineered = _compile_engineered_features(request, selected_names)
         profile = _scan_training_dataset(data_path, columns, request)
+        if request.model.type == "xgboost":
+            try:
+                request.model.validate_class_count(len(profile.class_counts))
+            except ValueError as exc:
+                raise PlanCompilationError(str(exc)) from exc
         if request.metric_average == "binary" and len(profile.class_counts) != 2:
             raise PlanCompilationError("metric_average='binary' requires exactly two final classes after label customization.")
         if request.positive_label is not None:

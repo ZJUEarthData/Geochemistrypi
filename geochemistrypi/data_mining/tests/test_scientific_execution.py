@@ -145,6 +145,24 @@ def test_classification_xgboost_objective_is_resolved_from_observed_classes(tmp_
         _constructor_parameters(incompatible, "xgboost", {}, class_count=2)
 
 
+@pytest.mark.parametrize("class_count,base_score", [(2, 0.2), (3, 0.0), (3, -1.0), (3, 2.0)])
+def test_classification_advanced_parameters_follow_objective(tmp_path, class_count, base_score):
+    value = _contract(
+        workflow_mode="classification", target_transformations={}, classification_metric_average="auto", model_parameters={"objective": "auto", "base_score": base_score, "min_child_weight": 2.0}
+    )
+    contract = ScientificExecutionContract.load(_write_contract(tmp_path, value))
+    parameters = _constructor_parameters(contract, "xgboost", {}, class_count=class_count)
+    assert parameters["base_score"] == base_score
+    assert parameters["min_child_weight"] == 2.0
+
+
+@pytest.mark.parametrize("parameters", [{"base_score": 0.0}, {"base_score": 1.0}, {"min_child_weight": -1.0}])
+def test_classification_invalid_advanced_parameters_are_rejected(tmp_path, parameters):
+    value = _contract(workflow_mode="classification", target_transformations={}, classification_metric_average="auto", model_parameters={"objective": "binary:logistic", **parameters})
+    with pytest.raises(ScientificExecutionContractError):
+        ScientificExecutionContract.load(_write_contract(tmp_path, value))
+
+
 @pytest.mark.parametrize("method", CLASSIFICATION_METHODS)
 def test_metric_only_contract_accepts_every_manual_classification_method(tmp_path: Path, method: str) -> None:
     value = _contract(

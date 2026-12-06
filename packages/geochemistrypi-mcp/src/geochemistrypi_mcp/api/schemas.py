@@ -1516,6 +1516,12 @@ class XGBoostSettings(StrictModel):
     column_subsample: float = Field(1.0, gt=0, le=1)
     l1_regularization: float = Field(0.0, ge=0)
     l2_regularization: float = Field(1.0, ge=0)
+    base_score: float | None = Field(
+        None, strict=True, allow_inf_nan=False, description="Initial score. Binary logistic requires 0 < base_score < 1; multiclass accepts finite scores. Null preserves the existing default."
+    )
+    minimum_child_weight: float | None = Field(
+        None, strict=True, ge=0, allow_inf_nan=False, description="Minimum sum of instance Hessians in a child, mapped to min_child_weight. Null preserves the existing default."
+    )
     gamma: float = Field(0.0, ge=0)
     tree_method: Literal["auto", "exact", "approx", "hist", "gpu_hist"] = "auto"
     objective: Literal[
@@ -1531,6 +1537,17 @@ class XGBoostSettings(StrictModel):
         "total_gain",
         "total_cover",
     ] = "gain"
+
+    @model_validator(mode="after")
+    def validate_initial_score(self) -> "XGBoostSettings":
+        if self.objective == "binary:logistic":
+            self.validate_class_count(2)
+        return self
+
+    def validate_class_count(self, class_count: int) -> None:
+        """Validate an automatic objective after the target classes are known."""
+        if class_count == 2 and self.base_score is not None and not 0 < self.base_score < 1:
+            raise ValueError("XGBoost binary:logistic base_score must be strictly between 0 and 1.")
 
 
 class MultiLayerPerceptronSettings(StrictModel):

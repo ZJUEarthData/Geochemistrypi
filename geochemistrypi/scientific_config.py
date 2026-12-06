@@ -102,6 +102,10 @@ def scientific_config_registry_document() -> Dict[str, Any]:
 
 
 def _parameter_value_schema(name: str, workflow_mode: str) -> Dict[str, Any]:
+    if name == "min_child_weight" and workflow_mode == "classification":
+        return {"type": ["null", "number"], "minimum": 0, "description": "Minimum sum of Hessians in a child. Omission preserves the normal estimator default."}
+    if name == "base_score" and workflow_mode == "classification":
+        return {"type": ["null", "number"], "description": "Finite initial score. Binary logistic requires a value strictly between 0 and 1. Multiclass accepts finite scores."}
     if name == "max_samples" and workflow_mode == "outlier_detection":
         return {
             "oneOf": [

@@ -258,6 +258,22 @@ class ScientificExecutionContractError(RuntimeError):
     """Raised when machine-supplied scientific controls are unsafe or false."""
 
 
+def validate_xgboost_classification_parameters(parameters: Mapping[str, Any], class_count: Optional[int] = None) -> None:
+    """Check advanced values against the objective used by XGBoost 1.6."""
+    for name in ("base_score", "min_child_weight"):
+        value = parameters.get(name)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)):
+            raise ScientificExecutionContractError(f"XGBoost {name} must be a finite number or null.")
+    weight = parameters.get("min_child_weight")
+    if weight is not None and weight < 0:
+        raise ScientificExecutionContractError("XGBoost min_child_weight must be non-negative.")
+    objective = parameters.get("objective")
+    binary = objective == "binary:logistic" or (class_count == 2 and objective in (None, "auto"))
+    base_score = parameters.get("base_score")
+    if binary and base_score is not None and not 0 < base_score < 1:
+        raise ScientificExecutionContractError("XGBoost binary:logistic base_score must be strictly between 0 and 1.")
+
+
 def _model_seed_is_applicable(
     workflow_mode: str,
     method: str,
@@ -650,6 +666,7 @@ class ScientificExecutionContract:
             raise ScientificExecutionContractError("Classification metric controls are valid only for classification workflows.")
         resolved_parameters = dict(parameters)
         if method == "xgboost" and workflow_mode == "classification":
+            validate_xgboost_classification_parameters(resolved_parameters)
             objective = resolved_parameters.get("objective")
             if objective is not None and objective not in _CLASSIFICATION_XGBOOST_OBJECTIVES:
                 raise ScientificExecutionContractError("Classification XGBoost objective must be auto, binary:logistic, multi:softprob, or multi:softmax.")
@@ -714,6 +731,7 @@ class ScientificExecutionContract:
                 raise ScientificExecutionContractError(f"XGBoost objective {objective!r} is incompatible with two-class data.")
             if class_count > 2 and objective == "binary:logistic":
                 raise ScientificExecutionContractError("XGBoost objective 'binary:logistic' is incompatible with multiclass data.")
+        validate_xgboost_classification_parameters(parameters, class_count)
         return parameters
 
     def validate_selected_workflow(

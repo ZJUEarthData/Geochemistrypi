@@ -161,7 +161,7 @@ class ClassificationModelSelection(ModelSelectionBase):
                 )
             )
         elif self.model_name == "XGBoost":
-            hyper_parameters = XGBoostClassification.manual_hyper_parameters()
+            hyper_parameters = XGBoostClassification.manual_hyper_parameters(class_count=int(y.iloc[:, 0].nunique()))
             self.clf_workflow = XGBoostClassification(
                 **self._constructor_parameters(
                     "xgboost",
@@ -173,6 +173,7 @@ class ClassificationModelSelection(ModelSelectionBase):
                         "colsample_bytree": hyper_parameters["colsample_bytree"],
                         "reg_alpha": hyper_parameters["alpha"],
                         "reg_lambda": hyper_parameters["lambd"],
+                        **{name: hyper_parameters[name] for name in ("base_score", "min_child_weight") if name in hyper_parameters},
                     },
                     class_count=int(y.iloc[:, 0].nunique()),
                 )

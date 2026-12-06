@@ -201,7 +201,12 @@ def _resolved_model_parameters(request: Any) -> dict[str, Any]:
     model = getattr(request, "model", None)
     if model is None:
         return {}
-    return model.model_dump(mode="python", exclude={"type"})
+    parameters = model.model_dump(mode="python", exclude={"type"})
+    if request.task == "classification" and model.type == "xgboost":
+        for name in ("base_score", "minimum_child_weight"):
+            if parameters.get(name) is None:
+                parameters.pop(name, None)
+    return parameters
 
 
 def _typed_semantic_label(value: Any) -> dict[str, Any] | None:
@@ -450,6 +455,10 @@ def _validation_request_value(request: Any) -> dict[str, Any]:
     """Serialize a strict request without reintroducing mutually exclusive defaults."""
 
     value = request.model_dump(mode="json")
+    if getattr(request, "task", None) == "classification" and request.model.type == "xgboost":
+        for name in ("base_score", "minimum_child_weight"):
+            if value["model"].get(name) is None:
+                value["model"].pop(name, None)
     for field in getattr(request, "mode_inapplicable_fields", ()):
         # The public schema rejects explicitly supplied fields owned by another
         # mode. Pydantic still materializes their class defaults, so omit those

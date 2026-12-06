@@ -1,12 +1,14 @@
-from typing import Dict
+from typing import Dict, Optional
 
 from rich import print
 
+from .....scientific_execution import ScientificExecutionContractError, validate_xgboost_classification_parameters
 from ....constants import SECTION
 from ....data.data_readiness import float_input, num_input
+from ..algo_regression._xgboost import _optional_float_input
 
 
-def xgboost_manual_hyper_parameters() -> Dict:
+def xgboost_manual_hyper_parameters(*, include_advanced: bool = True, class_count: Optional[int] = None) -> Dict:
     """Manually set hyperparameters.
 
     Returns
@@ -43,6 +45,25 @@ def xgboost_manual_hyper_parameters() -> Dict:
         "alpha": alpha,
         "lambd": lambd,
     }
+    if include_advanced:
+        configure_advanced = input("Configure base_score and minimum_child_weight? [y/N]: ").strip().lower()
+        while configure_advanced not in {"", "n", "no", "y", "yes"}:
+            print("Caution: enter y to configure advanced parameters or N to keep the existing defaults.")
+            configure_advanced = input("Configure base_score and minimum_child_weight? [y/N]: ").strip().lower()
+        if configure_advanced in {"y", "yes"}:
+            while True:
+                base_score = _optional_float_input("base_score")
+                try:
+                    validate_xgboost_classification_parameters({"base_score": base_score}, class_count)
+                except ScientificExecutionContractError as exc:
+                    print(f"Caution: {exc}")
+                    continue
+                break
+            minimum_child_weight = _optional_float_input("minimum_child_weight", minimum=0.0)
+            if base_score is not None:
+                hyper_parameters["base_score"] = base_score
+            if minimum_child_weight is not None:
+                hyper_parameters["min_child_weight"] = minimum_child_weight
     return hyper_parameters
 
 

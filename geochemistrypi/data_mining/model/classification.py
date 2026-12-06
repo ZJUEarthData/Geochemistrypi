@@ -17,7 +17,7 @@ from sklearn.neural_network import MLPClassifier
 from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
-from ...scientific_execution import active_scientific_execution, semantic_label_identity
+from ...scientific_execution import active_scientific_execution, semantic_label_identity, validate_xgboost_classification_parameters
 from ..constants import CUSTOMIZE_LABEL_STRATEGY, MLFLOW_ARTIFACT_IMAGE_MODEL_OUTPUT_PATH, OPTION, RAY_FLAML, SAMPLE_BALANCE_STRATEGY, SECTION
 from ..data.data_readiness import limit_num_input, num2option, num_input
 from ..plot.statistic_plot import basic_statistic
@@ -2069,6 +2069,7 @@ class XGBoostClassification(TreeWorkflowMixin, ClassificationWorkflowBase):
         expected_classes = list(range(len(classes)))
         if classes != expected_classes:
             raise ValueError(f"XGBoost classification labels must be contiguous integers {expected_classes}, but got {classes}.")
+        validate_xgboost_classification_parameters(self.model.get_params(deep=False), len(classes))
         if len(classes) > 2:
             if self.objective not in (None, "multi:softprob", "multi:softmax"):
                 raise ValueError("XGBoost multiclass classification requires objective 'multi:softprob' or 'multi:softmax'.")
@@ -2096,10 +2097,10 @@ class XGBoostClassification(TreeWorkflowMixin, ClassificationWorkflowBase):
         return configuration
 
     @classmethod
-    def manual_hyper_parameters(cls) -> Dict:
+    def manual_hyper_parameters(cls, *, class_count: Optional[int] = None) -> Dict:
         """Manual hyper-parameters specification."""
         print(f"[bold green]-*-*- {cls.name} - Hyper-parameters Specification -*-*-[/bold green]")
-        hyper_parameters = xgboost_manual_hyper_parameters()
+        hyper_parameters = xgboost_manual_hyper_parameters(include_advanced=active_scientific_execution() is None, class_count=class_count)
         clear_output()
         return hyper_parameters
 
